@@ -4,6 +4,7 @@ import { CAPTURE_ITEM, canPickElement, createElementCapture } from "../utils/cap
 import { newChatId } from "../utils/chat-history";
 import type { PagePickerMode, PagePickerResult } from "../utils/page-attachment";
 import { blockSelector, canBlockElement, describeBlockMarker, type BlockMarker } from "../utils/element-blocking";
+import { captureSnapshot } from "../utils/capture-snapshot";
 
 function describe(element: Element) {
   if (element.matches("ul, ol, [role='list'], [role='listbox']")) return "List";
@@ -33,8 +34,11 @@ function bounds(element: Element) {
 export function PageElementPicker({ mode, onFinish, onReady }: { mode: PagePickerMode; onFinish: (result: PagePickerResult) => void; onReady: () => void }) {
   const markerParent = typeof mode === "object" ? mode.markerParent.selector : undefined;
   const singleMarker = typeof mode === "object" && mode.singleMarker === true;
-  const blocking = mode !== "attachment";
+  const snapshotMode = mode === "snapshot";
+  const blocking = mode !== "attachment" && !snapshotMode;
   const [view, setView] = useState<{ label: string; rect: ReturnType<typeof bounds>; locked: boolean; y: number; count: number; imageCount: number; detached: boolean; markers: { id: string; rect: ReturnType<typeof bounds> }[]; markerHover: ReturnType<typeof bounds> }>();
+  const [saving, setSaving] = useState(false);
+  const overlay = useRef<HTMLDivElement>(null);
   const add = useRef<() => void>(() => {});
   const undoMarker = useRef<() => void>(() => {});
 
@@ -49,6 +53,7 @@ export function PageElementPicker({ mode, onFinish, onReady }: { mode: PagePicke
     let pointerY = 0;
     let timer: number | undefined;
     let frame = 0;
+    let capturingSnapshot = false;
     const originalUrl = location.href;
 
     const draw = () => {
@@ -67,7 +72,7 @@ export function PageElementPicker({ mode, onFinish, onReady }: { mode: PagePicke
     };
     const redraw = () => { if (!frame) frame = requestAnimationFrame(draw); };
     const sample = () => {
-      if (!blocking && locked && location.href === originalUrl) capture.sample(locked);
+      if (!blocking && !snapshotMode && locked && location.href === originalUrl) capture.sample(locked);
       redraw();
     };
     const schedule = () => {
@@ -172,6 +177,22 @@ export function PageElementPicker({ mode, onFinish, onReady }: { mode: PagePicke
         onFinish({ error: "The page changed during capture. Start a new selection." });
         return;
       }
+      if (snapshotMode) {
+        if (capturingSnapshot) return;
+        capturingSnapshot = true;
+        setSaving(true);
+        const picker = overlay.current;
+        void captureSnapshot(locked, describe(locked), events.signal, (hidden) => {
+          if (picker) picker.style.visibility = hidden ? "hidden" : "";
+        }).then((snapshot) => {
+          if (events.signal.aborted) return;
+          if (location.href !== originalUrl) onFinish({ error: "The page changed during capture. Start a new selection." });
+          else onFinish({ attachment: { id: snapshot.id, label: snapshot.title, text: "", truncated: false, snapshot } });
+        }, (error: unknown) => {
+          if (!events.signal.aborted) onFinish({ error: error instanceof Error ? error.message : "Could not capture the selected area." });
+        });
+        return;
+      }
       if (blocking) {
         if (!locked.isConnected || !canBlockElement(locked)) {
           onFinish({ error: "That area is no longer selectable. Start a new selection." });
@@ -211,11 +232,11 @@ export function PageElementPicker({ mode, onFinish, onReady }: { mode: PagePicke
       clearTimeout(timer);
       cancelAnimationFrame(frame);
     };
-  }, [blocking, markerParent, singleMarker, onFinish, onReady]);
+  }, [blocking, snapshotMode, markerParent, singleMarker, onFinish, onReady]);
 
   const rect = view?.rect;
   return (
-    <div className="pointer-events-none fixed inset-0 z-[2147483647]" dir="ltr">
+    <div ref={overlay} className="pointer-events-none fixed inset-0 z-[2147483647]" dir="ltr">
       {rect && <div className={`fixed rounded-sm border-2 ${view.locked ? "border-yellow-400" : "border-dashed border-yellow-500 bg-yellow-300/10"}`}
         style={{ left: rect.left, top: rect.top, width: rect.right - rect.left, height: rect.bottom - rect.top }} />}
       {view?.markers.map(({ id, rect }) => rect && <div key={id} className="fixed rounded-sm border-2 border-cyan-500"
@@ -229,10 +250,10 @@ export function PageElementPicker({ mode, onFinish, onReady }: { mode: PagePicke
       ) : (
         <div className="aify-menu pointer-events-auto fixed flex max-w-[calc(100vw-16px)] items-center gap-2 rounded-md border border-yellow-400 bg-yellow-50 px-2 py-1 text-xs text-neutral-900 shadow-lg"
           style={blocking ? { right: 8, bottom: 8 } : { right: rect ? Math.max(8, Math.min(innerWidth - 200, innerWidth - rect.right + 4)) : 8, top: rect ? Math.min(Math.max(8, rect.top, Math.min(view.y, rect.bottom - 30)), innerHeight - 38) : 8 }}>
-          <span role="status">{view.detached ? "Area removed" : markerParent ? `${view.markers.length}/${singleMarker ? 1 : 8} selected` : blocking ? `Parent: ${view.label}` : view.count || view.imageCount ? `${view.count} text · ${view.imageCount} images` : "No content yet"}</span>
+           <span role="status">{view.detached ? "Area removed" : markerParent ? `${view.markers.length}/${singleMarker ? 1 : 8} selected` : snapshotMode ? `Snapshot: ${view.label}` : blocking ? `Parent: ${view.label}` : view.count || view.imageCount ? `${view.count} text · ${view.imageCount} images` : "No content yet"}</span>
           {markerParent && !!view.markers.length && <button type="button" className="shrink-0 rounded px-1 hover:bg-yellow-200" onClick={() => undoMarker.current()}>Undo marker</button>}
-          <button type="button" onClick={(event) => { if (event.nativeEvent.isTrusted) add.current(); }} disabled={blocking ? view.detached || (!!markerParent && !view.markers.length) : !view.count && !view.imageCount} aria-label={markerParent ? singleMarker ? "Save marker" : "Save markers" : blocking ? "Save parent" : "Add page attachment"} className="rounded bg-yellow-300 p-1 disabled:opacity-50">
-            {markerParent ? singleMarker ? "Save marker" : "Save markers" : blocking ? "Save parent" : <IconPlus size={16} />}
+           <button type="button" onClick={(event) => { if (event.nativeEvent.isTrusted) add.current(); }} disabled={snapshotMode ? view.detached || saving : blocking ? view.detached || (!!markerParent && !view.markers.length) : !view.count && !view.imageCount} aria-label={snapshotMode ? "Save snapshot" : markerParent ? singleMarker ? "Save marker" : "Save markers" : blocking ? "Save parent" : "Add page attachment"} className="rounded bg-yellow-300 p-1 disabled:opacity-50">
+             {snapshotMode ? saving ? "Saving…" : "Save snapshot" : markerParent ? singleMarker ? "Save marker" : "Save markers" : blocking ? "Save parent" : <IconPlus size={16} />}
           </button>
           <button type="button" onClick={() => onFinish({ attachment: null })} aria-label="Cancel capture" title="Cancel capture" className="rounded p-1 hover:bg-yellow-200"><IconX size={16} /></button>
         </div>

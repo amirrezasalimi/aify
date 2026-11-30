@@ -1,11 +1,11 @@
 import { browser } from "wxt/browser";
-import { BLOCK_MARKER_PICKER_PORT, BLOCK_PICKER_PORT, PAGE_PICKER_PORT, type PagePickerMessage, type PickPageAttachment, type PagePickerResult } from "./page-attachment";
+import { BLOCK_MARKER_PICKER_PORT, BLOCK_PICKER_PORT, PAGE_PICKER_PORT, SNAPSHOT_PICKER_PORT, type PagePickerMessage, type PickPageAttachment, type PagePickerResult } from "./page-attachment";
 
 export const pickPageAttachmentInTab: PickPageAttachment = async (signal, mode) => {
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
   signal.throwIfAborted();
   if (tab?.id == null) throw new Error("Open a webpage before attaching an element.");
-  const name = typeof mode === "object" ? BLOCK_MARKER_PICKER_PORT : mode === "block" ? BLOCK_PICKER_PORT : PAGE_PICKER_PORT;
+  const name = typeof mode === "object" ? BLOCK_MARKER_PICKER_PORT : mode === "snapshot" ? SNAPSHOT_PICKER_PORT : mode === "block" ? BLOCK_PICKER_PORT : PAGE_PICKER_PORT;
   const port = browser.tabs.connect(tab.id, { name, frameId: 0 });
   return new Promise((resolve, reject) => {
     const timeout = window.setTimeout(() => {

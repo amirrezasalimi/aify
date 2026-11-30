@@ -6,6 +6,7 @@ export interface PageAttachmentImage {
 
 export interface PageAttachment {
   id: string;
+  snapshot?: import("./snapshots").SavedSnapshot;
   label: string;
   text: string;
   images?: PageAttachmentImage[];
@@ -85,9 +86,10 @@ export const MAX_ATTACHMENTS = 4;
 export const PAGE_PICKER_PORT = "aify:pick-page-attachment";
 export const BLOCK_PICKER_PORT = "aify:pick-block-area";
 export const BLOCK_MARKER_PICKER_PORT = "aify:pick-block-markers";
+export const SNAPSHOT_PICKER_PORT = "aify:pick-snapshot";
 
 export type PagePickerResult = { attachment: PageAttachment | null } | { error: string };
 export type PagePickerMessage = PagePickerResult | { ready: true };
-export type PagePickerMode = "attachment" | "block" | { markerParent: { host: string; selector: string }; singleMarker?: boolean };
+export type PagePickerMode = "attachment" | "block" | "snapshot" | { markerParent: { host: string; selector: string }; singleMarker?: boolean };
 export type PickPageAttachment = (signal: AbortSignal, mode?: PagePickerMode) => Promise<PageAttachment | null>;
 import type { BlockMarker } from "./element-blocking";

@@ -12,9 +12,12 @@ export default defineConfig({
       plugins: [tailwindcss()],
     };
   },
-  manifest: {
+  manifest: ({ manifestVersion }) => ({
     permissions: ["storage", "activeTab", "scripting"],
     host_permissions: ["http://127.0.0.1/*", "http://localhost/*"],
+    ...(manifestVersion === 3
+      ? { optional_host_permissions: ["http://*/*", "https://*/*"] }
+      : { optional_permissions: ["http://*/*", "https://*/*"] }),
     web_accessible_resources: [
       {
         resources: ["/icon/128.png"],
@@ -22,6 +25,6 @@ export default defineConfig({
       },
     ],
     action: {},
-  },
+  }),
   srcDir: "src",
 });

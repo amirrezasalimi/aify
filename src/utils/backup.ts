@@ -6,6 +6,7 @@ import { agentTools } from "./agents";
 import { parseApiEndpoint } from "./api";
 import { chatKey, CHAT_PREFIX } from "./chat-history";
 import { blockModes, validateRegexBlock } from "./regex-blocking";
+import { parseSnapshot, snapshotKey, SNAPSHOT_PREFIX } from "./snapshots";
 
 const format = "aify-backup";
 const version = 1;
@@ -70,6 +71,7 @@ export type BackupPreview = {
   entries: StoredBackup;
   settingsCount: number;
   chatCount: number;
+  snapshotCount: number;
   hasApiKey: boolean;
 };
 
@@ -78,7 +80,7 @@ export async function exportBackup(includeApiKey: boolean) {
   // Settings are stored as JSON strings; chats are stored as structured objects.
   // Preserve both representations and skip regenerated caches and session-only data.
   const entries = Object.fromEntries(Object.entries(stored).filter(([key]) =>
-    (Object.hasOwn(settingSchemas, key) || key.startsWith(CHAT_PREFIX)) &&
+    (Object.hasOwn(settingSchemas, key) || key.startsWith(CHAT_PREFIX) || key.startsWith(SNAPSHOT_PREFIX)) &&
     (key !== SETTINGS.API_KEY || includeApiKey)));
   return new Blob([JSON.stringify({ format, version, entries })], { type: "application/json" });
 }
@@ -94,12 +96,18 @@ export async function readBackup(file: File): Promise<BackupPreview> {
   const entries: StoredBackup = Object.create(null);
   let settingsCount = 0;
   let chatCount = 0;
+  let snapshotCount = 0;
   for (const [key, stored] of Object.entries(header.data.entries)) {
     if (key.startsWith(CHAT_PREFIX)) {
       const parsed = chat.safeParse(stored);
       if (!parsed.success || chatKey(parsed.data.id) !== key) throw new Error("This backup contains an invalid chat record.");
       entries[key] = stored;
       chatCount++;
+    } else if (key.startsWith(SNAPSHOT_PREFIX)) {
+      const snapshot = parseSnapshot(stored);
+      if (!snapshot || snapshotKey(snapshot.id) !== key) throw new Error("This backup contains an invalid snapshot.");
+      entries[key] = snapshot;
+      snapshotCount++;
     } else if (Object.hasOwn(settingSchemas, key)) {
       const schema = settingSchemas[key as keyof typeof settingSchemas];
       let value: unknown;
@@ -111,8 +119,8 @@ export async function readBackup(file: File): Promise<BackupPreview> {
       throw new Error("This backup contains an unrecognized storage entry.");
     }
   }
-  if (!settingsCount && !chatCount) throw new Error("This backup does not contain any settings or history.");
-  return { entries, settingsCount, chatCount, hasApiKey: Object.hasOwn(entries, SETTINGS.API_KEY) };
+  if (!settingsCount && !chatCount && !snapshotCount) throw new Error("This backup does not contain any settings or saved data.");
+  return { entries, settingsCount, chatCount, snapshotCount, hasApiKey: Object.hasOwn(entries, SETTINGS.API_KEY) };
 }
 
 function decodeString(value: unknown): string {

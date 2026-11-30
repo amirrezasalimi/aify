@@ -11,7 +11,7 @@ import { useTextTransform } from "@/hooks/use-text-transform";
 import useLocalStorage from "@/hooks/use-localstorage";
 import { useHistory } from "@/hooks/use-history";
 import { browser } from "wxt/browser";
-import { BLOCK_MARKER_PICKER_PORT, BLOCK_PICKER_PORT, PAGE_PICKER_PORT, type PagePickerMode, type PickPageAttachment, type PagePickerMessage, type PagePickerResult } from "@/utils/page-attachment";
+import { BLOCK_MARKER_PICKER_PORT, BLOCK_PICKER_PORT, PAGE_PICKER_PORT, SNAPSHOT_PICKER_PORT, type PagePickerMode, type PickPageAttachment, type PagePickerMessage, type PagePickerResult } from "@/utils/page-attachment";
 import { PageElementPicker } from "./page-element-picker";
 import type { ElementAction } from "@/utils/page-attachment";
 import type { ElementActionRequest } from "@/utils/page-attachment";
@@ -20,6 +20,7 @@ import { sendMessage } from "@/utils/messaging";
 import { newChatId } from "@/utils/chat-history";
 import { applyElementBlockRules, type ElementBlockRule } from "@/utils/element-blocking";
 import type { RegexBlockRule } from "@/utils/regex-blocking";
+import { useSnapshotCapture } from "@/hooks/use-snapshot-capture";
 
 function getInputActionField(target: EventTarget | undefined): HTMLElement | null {
   if (!(target instanceof HTMLElement)) return null;
@@ -107,10 +108,11 @@ export const AppMain: React.FC = () => {
     };
     setPickerMode(mode ?? "attachment");
   }), [finishPicker]);
+  const snapshots = useSnapshotCapture(startPicker);
 
   useEffect(() => {
     const connect: Parameters<typeof browser.runtime.onConnect.addListener>[0] = (port) => {
-      if (![PAGE_PICKER_PORT, BLOCK_PICKER_PORT, BLOCK_MARKER_PICKER_PORT].includes(port.name) || port.sender?.id !== browser.runtime.id) return;
+      if (![PAGE_PICKER_PORT, BLOCK_PICKER_PORT, BLOCK_MARKER_PICKER_PORT, SNAPSHOT_PICKER_PORT].includes(port.name) || port.sender?.id !== browser.runtime.id) return;
       const abort = new AbortController();
       port.onDisconnect.addListener(() => abort.abort());
       const reply = (message: PagePickerMessage) => { if (!abort.signal.aborted) port.postMessage(message); };
@@ -126,7 +128,7 @@ export const AppMain: React.FC = () => {
           start({ markerParent: { host, selector }, singleMarker: mode?.singleMarker === true });
         };
         port.onMessage.addListener(receive);
-      } else start(port.name === BLOCK_PICKER_PORT ? "block" : undefined);
+      } else start(port.name === SNAPSHOT_PICKER_PORT ? "snapshot" : port.name === BLOCK_PICKER_PORT ? "block" : undefined);
     };
     browser.runtime.onConnect.addListener(connect);
     return () => {
@@ -652,6 +654,13 @@ export const AppMain: React.FC = () => {
     setShowInputActions((prev) => !prev);
   };
 
+  const captureSnapshotAction = () => {
+    handleClose();
+    setShowInputActions(false);
+    setTextareaPopover(null);
+    void snapshots.capture();
+  };
+
   return (
     <>
       {pickerMode && <PageElementPicker mode={pickerMode} onFinish={finishPicker} onReady={markPickerReady} />}
@@ -659,6 +668,10 @@ export const AppMain: React.FC = () => {
       {quickActionError && <div role="alert" className="aify-menu fixed right-3 top-3 z-[2147483646] flex max-w-xs items-start gap-2 rounded-md bg-red-50 p-3 text-sm text-red-900 shadow-lg">
         <span>Quick Action failed: {quickActionError}</span>
         <button type="button" aria-label="Dismiss error" onClick={() => setQuickActionError(undefined)}>×</button>
+      </div>}
+      {!picking && snapshots.status && <div role={snapshots.status.error ? "alert" : "status"} className="aify-menu fixed right-3 bottom-3 z-[2147483646] flex max-w-xs items-start gap-2 rounded-md bg-aify-surface p-3 text-sm shadow-lg">
+        <span>{snapshots.status.text}</span>
+        <button type="button" aria-label="Dismiss snapshot message" onClick={snapshots.dismiss}>×</button>
       </div>}
       <div style={picking ? { display: "none" } : { display: "contents" }}>
       <CoreModal
@@ -668,6 +681,7 @@ export const AppMain: React.FC = () => {
         onContextChange={setContext}
         showSettings={showSettings}
         pickPageAttachment={startPicker}
+        onCaptureSnapshot={captureSnapshotAction}
         savedAction={quickAction}
         onSavedActionStart={() => setQuickAction(undefined)}
       />
@@ -719,6 +733,7 @@ export const AppMain: React.FC = () => {
             <ActionMenu
               actions={(textActionsList ?? "").split("\n")}
               onSelect={handleTextAction}
+              onCaptureSnapshot={captureSnapshotAction}
               show={showTextActions}
               anchor={selectionMenuAnchor}
             />
@@ -755,6 +770,7 @@ export const AppMain: React.FC = () => {
             <ActionMenu
               actions={(inputActionsList ?? "").split("\n")}
               onSelect={handleInputAction}
+              onCaptureSnapshot={captureSnapshotAction}
               show={showInputActions}
               anchor={inputMenuAnchor}
             />

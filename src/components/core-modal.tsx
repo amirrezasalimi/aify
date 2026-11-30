@@ -4,6 +4,8 @@ import {
   IconSettings,
   IconArrowLeft,
   IconHistory,
+  IconPhoto,
+  IconCamera,
 } from "@tabler/icons-react";
 import { useDrag } from "@use-gesture/react";
 import { useViewportSize } from "@mantine/hooks";
@@ -14,6 +16,7 @@ import { ChatHistoryPanel } from "./chat-history-panel";
 import type { SavedChat } from "../utils/chat-history";
 import type { ElementActionRequest, PickPageAttachment } from "../utils/page-attachment";
 import ChatPanel from "./chat-panel";
+import { SnapshotLibrary } from "./snapshot-library";
 
 // Constants for modal configuration
 const INITIAL_WIDTH = 550;
@@ -30,6 +33,7 @@ interface CoreModalProps {
   onContextChange?: (context: string | null) => void;
   showSettings?: boolean;
   pickPageAttachment: PickPageAttachment;
+  onCaptureSnapshot: () => void;
   savedAction?: ElementActionRequest;
   onSavedActionStart?: () => void;
 }
@@ -46,6 +50,7 @@ export const CoreModal = ({
   onContextChange,
   showSettings: initialShowSettings = false,
   pickPageAttachment,
+  onCaptureSnapshot,
   savedAction,
   onSavedActionStart,
 }: CoreModalProps) => {
@@ -86,6 +91,7 @@ export const CoreModal = ({
   const [scale, setScale] = useState(1);
   const [showSettings, setShowSettings] = useState(initialShowSettings);
   const [showHistory, setShowHistory] = useState(false);
+  const [showSnapshots, setShowSnapshots] = useState(false);
   const [resume, setResume] = useState<SavedChat>();
   const [running, setRunning] = useState(false);
   useEffect(() => { if (!isOpen) setResume(undefined); }, [isOpen]);
@@ -93,6 +99,7 @@ export const CoreModal = ({
     if (!savedAction) return;
     setShowSettings(false);
     setShowHistory(false);
+    setShowSnapshots(false);
     setResume(undefined);
   }, [savedAction]);
 
@@ -220,11 +227,12 @@ export const CoreModal = ({
           className="flex justify-between items-center bg-zinc-100 px-3 h-12 !touch-none cursor-move select-none"
         >
           <div className="flex items-center gap-2">
-            {showSettings || showHistory ? (
+            {showSettings || showHistory || showSnapshots ? (
               <button
                 onClick={() => {
                   setShowSettings(false);
                   setShowHistory(false);
+                  setShowSnapshots(false);
                 }}
                 className="text-gray-500 hover:text-gray-700 transition-colors"
               >
@@ -243,14 +251,22 @@ export const CoreModal = ({
                 "Settings"
               ) : showHistory ? (
                 "History"
+              ) : showSnapshots ? (
+                "Snapshots"
               ) : (
                 "Aify"
               )}
             </Title>
           </div>
           <div className="flex items-center gap-2">
-            {!showSettings && !showHistory && (
+            {!showSettings && !showHistory && !showSnapshots && (
               <>
+                <button aria-label="Capture snapshot" title="Capture snapshot" onClick={(event) => {
+                  if (event.nativeEvent.isTrusted) onCaptureSnapshot();
+                }} className="text-gray-500 hover:text-gray-700 transition-colors"><IconCamera size={18} /></button>
+                <button aria-label="Snapshots" title="Snapshots" onClick={() => setShowSnapshots(true)} className="text-gray-500 hover:text-gray-700 transition-colors">
+                  <IconPhoto size={18} />
+                </button>
                 <button
                   onClick={() => setShowHistory(true)}
                   className="text-gray-500 hover:text-gray-700 transition-colors"
@@ -274,10 +290,11 @@ export const CoreModal = ({
           </div>
         </div>
         <div className="flex-1 p-2 overflow-auto">
-          <div className="h-full" hidden={showSettings || showHistory}>
+          <div className="h-full" hidden={showSettings || showHistory || showSnapshots}>
             <ChatPanel context={context} onContextChange={onContextChange} resumeChat={savedAction ? undefined : resume} onRunningChange={setRunning} pickPageAttachment={pickPageAttachment} savedAction={savedAction} onSavedActionStart={onSavedActionStart} />
           </div>
           {showSettings && <SettingsPanel pickPageAttachment={pickPageAttachment} />}
+          {showSnapshots && !showSettings && <SnapshotLibrary />}
           {showHistory && <ChatHistoryPanel running={running} onResume={(chat) => {
             setResume({ ...chat });
             onContextChange?.(null);

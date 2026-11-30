@@ -7,8 +7,41 @@ import { SETTINGS } from "../constants";
 import { blockDayKey, recentBlockDays, type BlockStats } from "../utils/block-stats";
 import type { ElementBlockRule } from "../utils/element-blocking";
 import { validateRegexBlock, type RegexBlockRule } from "../utils/regex-blocking";
+import { snapshotPagePath } from "../utils/snapshots";
 
 export default defineBackground(() => {
+  onMessage("openSnapshotLibrary", async ({ sender, data }) => {
+    if (sender.id !== browser.runtime.id) throw new Error("Invalid snapshot library sender.");
+    await browser.tabs.create({ url: browser.runtime.getURL(snapshotPagePath(data?.id)) });
+  });
+  onMessage("captureSnapshotViewport", async ({ data, sender }) => {
+    const tab = sender.tab;
+    if (sender.id !== browser.runtime.id || sender.frameId !== 0 || tab?.id == null ||
+      sender.url !== data.expectedUrl || !/^https?:\/\//.test(data.expectedUrl)) return;
+    const isCurrent = async () => {
+      const [active] = await browser.tabs.query({ active: true, windowId: tab.windowId });
+      return active?.id === tab.id && active.url === data.expectedUrl;
+    };
+    let changed = false;
+    const activated: Parameters<typeof browser.tabs.onActivated.addListener>[0] = (event) => {
+      if (event.windowId === tab.windowId && event.tabId !== tab.id) changed = true;
+    };
+    const updated: Parameters<typeof browser.tabs.onUpdated.addListener>[0] = (id, change) => {
+      if (id === tab.id && (change.url !== undefined || change.status === "loading")) changed = true;
+    };
+    browser.tabs.onActivated.addListener(activated);
+    browser.tabs.onUpdated.addListener(updated);
+    try {
+      if (!await isCurrent()) return;
+      const image = await browser.tabs.captureVisibleTab(tab.windowId, { format: "png" });
+      if (await isCurrent() && !changed) return image;
+    } catch { /* The browser has not granted activeTab access to this tab. */ }
+    finally {
+      browser.tabs.onActivated.removeListener(activated);
+      browser.tabs.onUpdated.removeListener(updated);
+    }
+  });
+
   async function readRegexRules(): Promise<RegexBlockRule[]> {
     const raw = await localExtStorage.getItem(SETTINGS.REGEX_BLOCK_RULES);
     return raw ? JSON.parse(raw) : [];

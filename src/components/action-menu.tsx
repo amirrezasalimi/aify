@@ -1,5 +1,5 @@
 import React from "react";
-import { IconMessage, IconSettings } from "@tabler/icons-react";
+import { IconCamera, IconMessage, IconSettings } from "@tabler/icons-react";
 import { getActionIcon } from "../utils/action-icon";
 import useLocalStorage from "@/hooks/use-localstorage";
 import { SETTINGS } from "@/constants";
@@ -8,6 +8,7 @@ import { useAnchoredPopover } from "../hooks/use-anchored-popover";
 interface ActionMenuProps {
   actions: string[];
   onSelect: (action: string) => void;
+  onCaptureSnapshot: () => void;
   show: boolean;
   anchor: HTMLElement | null;
 }
@@ -17,6 +18,7 @@ const rowClass = "flex w-full items-center gap-2 px-3 py-1.5 text-start text-sm 
 export const ActionMenu: React.FC<ActionMenuProps> = ({
   actions,
   onSelect,
+  onCaptureSnapshot,
   show,
   anchor,
 }) => {
@@ -48,6 +50,13 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({
       >
         <IconMessage size={16} className="shrink-0" />
         <span>Chat</span>
+      </button>
+      <button type="button" className={rowClass} onClick={(event) => {
+        event.preventDefault();
+        if (event.nativeEvent.isTrusted) onCaptureSnapshot();
+      }}>
+        <IconCamera size={16} className="shrink-0" />
+        <span>Capture snapshot</span>
       </button>
 
       <div className="bg-gray-200 mx-2 h-px"></div>

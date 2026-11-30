@@ -13,6 +13,8 @@ export interface TransformTextMessage {
 
 interface ProtocolMap {
   identifyCurrentPage(): string;
+  openSnapshotLibrary(data?: { id: string }): Promise<void>;
+  captureSnapshotViewport(data: { expectedUrl: string }): Promise<string | undefined>;
   inspectBlockRule(data: { token: string; target?: BlockInspection }): void;
   recordBlockedElements(data: BlockCount[]): Promise<void>;
   listRegexBlockRules(data: { host: string }): Promise<RegexBlockRule[]>;

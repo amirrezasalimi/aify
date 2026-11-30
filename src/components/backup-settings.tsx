@@ -86,7 +86,7 @@ export function BackupSettings() {
   return <Stack component="section" aria-label="Backup and restore" gap="xs" className="min-w-0">
     <Divider />
     <Text component="h2" size="sm" fw={600}>Backup and restore</Text>
-    <Text size="xs" c="dimmed">Export settings, agents, Quick Actions, block rules and counts, and chat and text-action history to a JSON file. Backups are not encrypted and may contain private content. Only import files you trust.</Text>
+    <Text size="xs" c="dimmed">Export settings, agents, Quick Actions, block rules and counts, snapshots, and history to a JSON file. Backups are not encrypted and may contain private content. Only import files you trust.</Text>
     <Checkbox size="xs" label="Include API key in the export" checked={includeApiKey} disabled={!!busy}
       onChange={(event) => { if (event.nativeEvent.isTrusted) setIncludeApiKey(event.currentTarget.checked); }} />
     <div className="flex flex-wrap gap-2">
@@ -98,8 +98,8 @@ export function BackupSettings() {
     </div>
     {pending && <Alert color="yellow" title="Confirm import">
       <Stack gap="xs">
-        <Text size="xs" className="break-all">{pending.filename} · {pending.settingsCount} settings and data entries · {pending.chatCount} chats</Text>
-        <Text size="xs">Matching settings and chats will be overwritten. Data not in this file will be kept. If the provider changes and no API key is imported, the current key will be cleared.</Text>
+        <Text size="xs" className="break-all">{pending.filename} · {pending.settingsCount} settings and data entries · {pending.chatCount} chats · {pending.snapshotCount} snapshots</Text>
+        <Text size="xs">Matching settings, chats, and snapshots will be overwritten. Data not in this file will be kept. If the provider changes and no API key is imported, the current key will be cleared.</Text>
         {pending.hasApiKey && <Checkbox size="xs" label="Restore the API key from this file" checked={restoreApiKey} disabled={!!busy}
           onChange={(event) => { if (event.nativeEvent.isTrusted) setRestoreApiKey(event.currentTarget.checked); }} />}
         <div className="flex flex-wrap gap-2">

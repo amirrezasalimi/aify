@@ -4,10 +4,10 @@ import "@mantine/core/styles.layer.css";
 import "@mantine/notifications/styles.layer.css";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ActionIcon, Title } from "@mantine/core";
+import { ActionIcon, Alert, Button, Title } from "@mantine/core";
 import { AifyThemeProvider } from "@/components/aify-theme-provider";
 import { Notifications } from "@mantine/notifications";
-import { IconArrowLeft, IconHistory, IconSettings } from "@tabler/icons-react";
+import { IconArrowLeft, IconCamera, IconHistory, IconPhoto, IconSettings } from "@tabler/icons-react";
 import ChatPanel from "@/components/chat-panel";
 import { ChatHistoryPanel } from "@/components/chat-history-panel";
 import type { SavedChat } from "@/utils/chat-history";
@@ -15,11 +15,14 @@ import { SettingsPanel } from "@/components/settings-panel";
 import { pickPageAttachmentInTab } from "@/utils/pick-page-attachment";
 import { PENDING_ELEMENT_ACTION, type ElementActionRequest } from "@/utils/page-attachment";
 import { browser } from "wxt/browser";
+import { SnapshotLibrary } from "@/components/snapshot-library";
+import { useSnapshotCapture } from "@/hooks/use-snapshot-capture";
 
 function SidePanel() {
-  const [view, setView] = useState<"Chat" | "History" | "Settings">("Chat");
+  const [view, setView] = useState<"Chat" | "History" | "Settings" | "Snapshots">("Chat");
   const [resume, setResume] = useState<SavedChat>();
   const [running, setRunning] = useState(false);
+  const snapshots = useSnapshotCapture(pickPageAttachmentInTab);
   const [pendingActions, setPendingActions] = useState<Record<string, ElementActionRequest>>({});
   const [pendingKey, pendingAction] = Object.entries(pendingActions)[0] ?? [];
 
@@ -70,6 +73,10 @@ function SidePanel() {
         </div>
         {view === "Chat" && (
           <div className="flex gap-2">
+            <ActionIcon variant="subtle" aria-label="Capture snapshot" title="Capture snapshot" disabled={snapshots.picking} onClick={(event) => {
+              if (event.nativeEvent.isTrusted) void snapshots.capture();
+            }}><IconCamera size={18} /></ActionIcon>
+            <ActionIcon variant="subtle" aria-label="Snapshots" title="Snapshots" onClick={() => setView("Snapshots")}><IconPhoto size={18} /></ActionIcon>
             <ActionIcon
               variant="subtle"
               aria-label="History"
@@ -90,6 +97,8 @@ function SidePanel() {
         )}
       </header>
       <main className="min-h-0 flex-1 overflow-auto p-2">
+        {snapshots.picking && <Alert role="status" mb="xs">Select an area on the page, then choose Save snapshot. <Button size="compact-xs" variant="subtle" onClick={snapshots.cancel}>Cancel</Button></Alert>}
+        {snapshots.status && <Alert role={snapshots.status.error ? "alert" : "status"} color={snapshots.status.error ? "red" : "green"} mb="xs" withCloseButton onClose={snapshots.dismiss}>{snapshots.status.text}</Alert>}
         <div className="h-full" hidden={view !== "Chat"}>
           <ChatPanel sidebar resumeChat={resume} onRunningChange={setRunning} pickPageAttachment={pickPageAttachmentInTab} savedAction={pendingAction} onSavedActionStart={() => {
             if (!pendingKey) return;
@@ -99,6 +108,7 @@ function SidePanel() {
         </div>
         {view === "History" && <ChatHistoryPanel running={running} onResume={(chat) => { setResume({ ...chat }); setView("Chat"); }} />}
         {view === "Settings" && <SettingsPanel pickPageAttachment={pickPageAttachmentInTab} />}
+        {view === "Snapshots" && <SnapshotLibrary />}
       </main>
     </div>
   );

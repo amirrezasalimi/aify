@@ -63,7 +63,13 @@ Chats are saved locally. Use **History → Chats → Resume** to continue a conv
 
 ### Back up settings and history
 
-At the bottom of **Settings → General**, use **Export backup** to save a JSON file or **Import backup** to restore one. Import replaces matching settings and chats while keeping data that isn’t in the file. The API key is excluded unless you opt in, and restoring a key requires separate confirmation. Backup files are not encrypted, so store them somewhere private and import only files you trust.
+At the bottom of **Settings → General**, use **Export backup** to save a JSON file or **Import backup** to restore one. Import replaces matching settings, chats, and snapshots while keeping data that isn’t in the file. The API key is excluded unless you opt in, and restoring a key requires separate confirmation. Backup files are not encrypted, so store them somewhere private and import only files you trust.
+
+### Save a page area as a snapshot
+
+Choose **Capture snapshot** from the Aify action menu or use the camera button in the toolbar. Select the element and choose **Save snapshot**. Open a saved item under **Snapshots** to view its static layout with clickable links or **Copy text and links**. Snapshots are saved locally and included in backups. They preserve computed styles, including background colors, gradients, and image layers the browser lets Aify copy. Scripts, embedded frames, and external fonts are not replayed.
+
+Use **Open full library** to browse a mosaic of previews. Taller previews are cropped; hover or focus a tile’s **Open** button to see the full snapshot at its captured size. Each snapshot has its own bookmarkable URL and links back to the original page. Copied snapshot links work in the browser profile where the snapshot is saved. Select **Load preview** beside a link to fetch its Open Graph metadata (or ordinary page metadata when Open Graph is missing). Preview images load separately because they may be hosted on another site. The browser may ask for permission.
 
 ## Development
 
