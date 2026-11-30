@@ -1,7 +1,7 @@
-import { IconFileText } from "@tabler/icons-react";
+import { IconFileText, IconRegex } from "@tabler/icons-react";
 import type { AgentToolId } from "../utils/agents";
 
-const icons = { read_page: IconFileText } satisfies Record<AgentToolId, typeof IconFileText>;
+const icons = { read_page: IconFileText, regex_block: IconRegex } satisfies Record<AgentToolId, typeof IconFileText>;
 
 export function AgentToolIcon({ tool }: { tool: AgentToolId }) {
   const Icon = icons[tool];

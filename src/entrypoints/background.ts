@@ -6,8 +6,44 @@ import { localExtStorage } from "@webext-core/storage";
 import { SETTINGS } from "../constants";
 import { blockDayKey, recentBlockDays, type BlockStats } from "../utils/block-stats";
 import type { ElementBlockRule } from "../utils/element-blocking";
+import { validateRegexBlock, type RegexBlockRule } from "../utils/regex-blocking";
 
 export default defineBackground(() => {
+  async function readRegexRules(): Promise<RegexBlockRule[]> {
+    const raw = await localExtStorage.getItem(SETTINGS.REGEX_BLOCK_RULES);
+    return raw ? JSON.parse(raw) : [];
+  }
+  let regexRulesQueue = Promise.resolve();
+  onMessage("listRegexBlockRules", async ({ data, sender }) => {
+    if (sender.id !== browser.runtime.id) throw new Error("Invalid block rule sender.");
+    await regexRulesQueue;
+    return (await readRegexRules()).filter(({ host }) => host === data.host);
+  });
+  onMessage("changeRegexBlockRule", ({ data: { host, change }, sender }) => {
+    if (sender.id !== browser.runtime.id) throw new Error("Invalid block rule sender.");
+    const update = regexRulesQueue.then(async () => {
+      if (!host || new URL(`http://${host}`).hostname !== host) throw new Error("A valid site hostname is required.");
+      const rules = await readRegexRules();
+      if (change.action === "create") {
+        const rule = { ...validateRegexBlock(change.fields), id: crypto.randomUUID(), host };
+        await localExtStorage.setItem(SETTINGS.REGEX_BLOCK_RULES, JSON.stringify([...rules, rule]));
+        return rule;
+      }
+      const index = rules.findIndex((rule) => rule.id === change.id && rule.host === host);
+      if (index < 0) throw new Error("No regex rule with that ID exists on this site.");
+      let rule: RegexBlockRule | null = null;
+      if (change.action === "delete") rules.splice(index, 1);
+      else if (change.action === "update") {
+        rule = { ...validateRegexBlock({ ...rules[index], ...change.fields }), id: change.id, host };
+        rules[index] = rule;
+      } else throw new Error("Unknown regex block operation.");
+      await localExtStorage.setItem(SETTINGS.REGEX_BLOCK_RULES, JSON.stringify(rules));
+      return rule;
+    });
+    regexRulesQueue = update.then(() => {}, () => {});
+    return update;
+  });
+
   // Serialize updates from different tabs so a read/modify/write cannot lose a count.
   let blockStatsQueue = Promise.resolve();
   onMessage("recordBlockedElements", ({ data, sender }) => {
@@ -18,7 +54,7 @@ export default defineBackground(() => {
     const oldest = blockDayKey(recentBlockDays(now).at(-1)!);
     const update = blockStatsQueue.then(async () => {
       const rawRules = await localExtStorage.getItem(SETTINGS.ELEMENT_BLOCK_RULES);
-      const rules: ElementBlockRule[] = rawRules ? JSON.parse(rawRules) : [];
+      const rules: (ElementBlockRule | RegexBlockRule)[] = [...(rawRules ? JSON.parse(rawRules) : []), ...await readRegexRules()];
       const ruleIds = new Set(rules.filter((rule) => rule.host === host).map(({ id }) => id));
       const counts = data.filter(({ ruleId, count }) => ruleIds.has(ruleId) && Number.isSafeInteger(count) && count > 0);
       if (!counts.length) return;

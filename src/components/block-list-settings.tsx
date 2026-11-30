@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ActionIcon, Alert, Button, Select, Stack, Text, Textarea } from "@mantine/core";
+import { ActionIcon, Alert, Button, Select, Stack, Text, Textarea, TextInput } from "@mantine/core";
 import { IconPlus, IconTrash } from "@tabler/icons-react";
 import { SETTINGS } from "../constants";
 import useLocalStorage from "../hooks/use-localstorage";
@@ -9,6 +9,8 @@ import { browser } from "wxt/browser";
 import { sendMessage } from "../utils/messaging";
 import { newChatId } from "../utils/chat-history";
 import { blockDayKey, recentBlockDays, type BlockRuleStats, type BlockStats } from "../utils/block-stats";
+import { bindRegexBlockPage } from "../utils/current-page";
+import { validateBlockSelector, validateRegexBlock, type RegexBlockFields, type RegexBlockChange, type RegexBlockRule } from "../utils/regex-blocking";
 
 const modes = [
   { value: "preview", label: "Preview" },
@@ -40,6 +42,7 @@ function RuleCounts({ stats, days }: { stats?: BlockRuleStats; days: Date[] }) {
 
 export function BlockListSettings({ pick }: { pick: PickPageAttachment }) {
   const [rules, setRules, storageError] = useLocalStorage<ElementBlockRule[]>(SETTINGS.ELEMENT_BLOCK_RULES, []);
+  const [regexRules, , regexStorageError] = useLocalStorage<RegexBlockRule[]>(SETTINGS.REGEX_BLOCK_RULES, [], false);
   const [stats, , statsError] = useLocalStorage<BlockStats>(SETTINGS.ELEMENT_BLOCK_STATS, {}, false);
   const [today, setToday] = useState(() => blockDayKey(new Date()));
   const days = useMemo(() => recentBlockDays(), [today]);
@@ -50,6 +53,8 @@ export function BlockListSettings({ pick }: { pick: PickPageAttachment }) {
   const [picking, setPicking] = useState<"parent" | "markers">();
   const [error, setError] = useState<string>();
   const [editingKeywords, setEditingKeywords] = useState<{ ruleId: string; input: string }>();
+  const [regexDraft, setRegexDraft] = useState<{ id?: string; host: string; fields: RegexBlockFields }>();
+  const [savingRegex, setSavingRegex] = useState(false);
   const selection = useRef<AbortController | null>(null);
   const activeInspection = useRef<{ token: string; clear?: () => void } | null>(null);
   const stopInspection = () => {
@@ -66,7 +71,7 @@ export function BlockListSettings({ pick }: { pick: PickPageAttachment }) {
     };
   }, []);
 
-  async function inspect(rule: ElementBlockRule, target: BlockInspection, inPage: boolean) {
+  async function inspect(rule: ElementBlockRule | RegexBlockRule, target: BlockInspection, inPage: boolean) {
     stopInspection();
     const token = newChatId();
     const current: NonNullable<typeof activeInspection.current> = { token };
@@ -84,11 +89,61 @@ export function BlockListSettings({ pick }: { pick: PickPageAttachment }) {
     } catch { /* A closed tab or restricted page cannot be inspected. */ }
   }
 
-  function inspectionHandlers(rule: ElementBlockRule, part: Omit<BlockInspection, "ruleId"> = {}) {
+  function inspectionHandlers(rule: ElementBlockRule | RegexBlockRule, part: Omit<BlockInspection, "ruleId"> = {}) {
     const start = (event: React.SyntheticEvent<HTMLButtonElement>) => {
       void inspect(rule, { ruleId: rule.id, ...part }, event.currentTarget.getRootNode() instanceof ShadowRoot);
     };
     return { onPointerEnter: start, onPointerLeave: stopInspection, onFocus: start, onBlur: stopInspection };
+  }
+
+  async function newRegexRule(inPage: boolean) {
+    setError(undefined);
+    try {
+      const { url } = await bindRegexBlockPage(!inPage);
+      const page = new URL(url);
+      if (!/^https?:$/.test(page.protocol)) throw new Error("Open a website to create a regex rule.");
+      setRegexDraft({ host: page.hostname, fields: { title: "", selector: "", markerSelector: "", pattern: "", flags: "", mode: "preview" } });
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Could not find the current site.");
+    }
+  }
+
+  async function pickRegexSelector(marker: boolean) {
+    if (!regexDraft || selection.current) return;
+    const { host, fields } = regexDraft;
+    const controller = new AbortController();
+    selection.current = controller;
+    setPicking(marker ? "markers" : "parent");
+    setError(undefined);
+    try {
+      const area = await pick(controller.signal, marker
+        ? { markerParent: { host, selector: validateBlockSelector(fields.selector, "Parent selector", document) }, singleMarker: true }
+        : "block");
+      if (!area || controller.signal.aborted) return;
+      if (area.pageHost !== host) throw new Error(`Open ${host} to select an element for this rule.`);
+      const selector = marker ? area.blockMarkers?.[0]?.path : area.selector;
+      if (!selector) throw new Error("No selector was returned.");
+      setRegexDraft((draft) => draft && { ...draft, fields: { ...draft.fields, [marker ? "markerSelector" : "selector"]: selector } });
+    } catch (error) {
+      if (!controller.signal.aborted) setError(error instanceof Error ? error.message : "Could not select an element.");
+    } finally {
+      selection.current = null;
+      setPicking(undefined);
+    }
+  }
+
+  async function saveRegexChange(host: string, change: RegexBlockChange, closeEditor = false) {
+    setError(undefined);
+    setSavingRegex(true);
+    stopInspection();
+    try {
+      await sendMessage("changeRegexBlockRule", { host, change });
+      if (closeEditor) setRegexDraft(undefined);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Could not save the regex rule.");
+    } finally {
+      setSavingRegex(false);
+    }
   }
 
   async function pickArea(existing?: ElementBlockRule, markersOnly = false) {
@@ -141,13 +196,81 @@ export function BlockListSettings({ pick }: { pick: PickPageAttachment }) {
     <Text size="sm" c="dimmed">Preview shows parent candidates with a dashed amber outline and full matches in purple. A marker is a clue inside the parent, such as an “Ad” badge. Hover over a saved path below to see what it matches.</Text>
     {picking
       ? <Button variant="default" onClick={() => selection.current?.abort()}>Cancel area selection</Button>
-      : <Button leftSection={<IconPlus size={15} />} onClick={() => void pickArea()}>Select parent area</Button>}
+      : <div className="flex flex-wrap gap-2">
+        <Button leftSection={<IconPlus size={15} />} onClick={() => void pickArea()}>Select parent area</Button>
+        <Button variant="light" leftSection={<IconPlus size={15} />} disabled={!!regexDraft || savingRegex} onClick={(event) => {
+          void newRegexRule(event.currentTarget.getRootNode() instanceof ShadowRoot);
+        }}>Add regex rule</Button>
+      </div>}
     {picking && <Text size="xs" role="status">{picking === "parent"
       ? "Select the parent area on the page, then click Save parent. You can add markers separately."
-      : "Click identifying elements inside a matching parent, then click Save markers. The saved parent stays unchanged."}</Text>}
+       : regexDraft
+         ? "Pick one element inside the parent, then click Save marker."
+         : "Click identifying elements inside a matching parent, then click Save markers. The saved parent stays unchanged."}</Text>}
     {error && <Alert color="red" role="alert">{error}</Alert>}
     {storageError && <Alert color="red" role="alert">Could not {storageError.operation === "read" ? "load" : "save"} the block list.</Alert>}
+    {regexStorageError && <Alert color="red" role="alert">Could not load regex block rules.</Alert>}
     {statsError && <Alert color="red" role="alert">Could not load Block List counts.</Alert>}
+    {regexDraft && <form onSubmit={(event) => {
+      event.preventDefault();
+      if (picking || savingRegex) return;
+      try {
+        const fields = validateRegexBlock({ ...regexDraft.fields, mode: "preview" }, document);
+        void saveRegexChange(regexDraft.host, regexDraft.id
+          ? { action: "update", id: regexDraft.id, fields }
+          : { action: "create", fields }, true);
+      } catch (error) {
+        setError(error instanceof Error ? error.message : "Invalid regex rule.");
+      }
+    }}>
+      <Stack gap="xs" className="min-w-0 rounded border border-neutral-200 p-2">
+        <Text size="sm" fw={500}>{regexDraft.id ? "Edit regex rule" : "New regex rule"} · {regexDraft.host}</Text>
+        {([
+          ["title", "Title", 100, ""],
+          ["selector", "Parent selector", 512, "article.card"],
+          ["markerSelector", "Inside marker selector", 512, ":scope > .badge"],
+          ["pattern", "Regex pattern", 512, "^Sponsored(?: post)?$"],
+          ["flags", "Flags (optional)", 3, "i"],
+        ] as const).map(([field, label, maxLength, placeholder]) => <div key={field} className="min-w-0">
+          <TextInput size="xs" label={label} maxLength={maxLength} placeholder={placeholder} required={field !== "flags"}
+            description={field === "pattern" ? "RE2 syntax without / delimiters. Matches marker text, not the entire parent." : undefined}
+            disabled={savingRegex || !!picking} value={regexDraft.fields[field]} onChange={(event) => {
+              const value = event.currentTarget.value;
+              setRegexDraft({ ...regexDraft, fields: { ...regexDraft.fields, [field]: value } });
+            }} />
+          {(field === "selector" || field === "markerSelector") && <Button size="compact-xs" variant="subtle"
+            disabled={savingRegex || !!picking || (field === "markerSelector" && !regexDraft.fields.selector.trim())}
+            onClick={() => void pickRegexSelector(field === "markerSelector")}>{field === "selector" ? "Pick parent" : "Pick inside marker"}</Button>}
+        </div>)}
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" size="compact-xs" disabled={!!picking} loading={savingRegex}>Save and preview</Button>
+          <Button size="compact-xs" variant="default" disabled={!!picking || savingRegex} onClick={() => { setRegexDraft(undefined); setError(undefined); }}>Cancel</Button>
+        </div>
+      </Stack>
+    </form>}
+    {regexRules.map((rule) => <div key={rule.id} className="min-w-0 space-y-2 rounded border border-neutral-200 p-2">
+      <div className="flex items-start justify-between gap-2">
+        <Text size="sm" fw={500} className="break-all">{rule.host} · {rule.title}</Text>
+        <ActionIcon color="red" variant="subtle" aria-label={`Delete regex rule ${rule.title}`} disabled={savingRegex || regexDraft?.id === rule.id}
+          onClick={() => void saveRegexChange(rule.host, { action: "delete", id: rule.id })}><IconTrash size={16} /></ActionIcon>
+      </div>
+      <button type="button" className="block break-all text-left text-xs" title="Highlight parent candidates in amber" {...inspectionHandlers(rule)}>
+        <span className="block font-medium">Parent selector</span><code>{rule.selector}</code>
+      </button>
+      <button type="button" className="block break-all text-left text-xs" title="Highlight matching markers in cyan" {...inspectionHandlers(rule, { regexMarker: true })}>
+        <span className="block font-medium">Inside marker selector</span><code>{rule.markerSelector}</code>
+      </button>
+      <Text size="xs" className="break-all">Regex · <code>/{rule.pattern}/{rule.flags}</code></Text>
+      {!statsError && <RuleCounts stats={stats[rule.id]} days={days} />}
+      <Button size="compact-xs" variant="subtle" disabled={!!picking || savingRegex || !!regexDraft} onClick={() => {
+        setError(undefined);
+        setRegexDraft({ id: rule.id, host: rule.host, fields: rule });
+      }}>Edit regex rule</Button>
+      <Select size="xs" aria-label={`Mode for ${rule.title} on ${rule.host}`} data={modes} value={rule.mode}
+        disabled={savingRegex || regexDraft?.id === rule.id} allowDeselect={false} comboboxProps={{ withinPortal: false }} onChange={(mode) => {
+          if (mode === "preview" || mode === "hide" || mode === "off") void saveRegexChange(rule.host, { action: "update", id: rule.id, fields: { mode } });
+        }} />
+    </div>)}
     {rules.map((rule) => <div key={rule.id} className="min-w-0 space-y-2 rounded border border-neutral-200 p-2">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">

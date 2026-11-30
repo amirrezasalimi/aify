@@ -88,6 +88,6 @@ export const BLOCK_MARKER_PICKER_PORT = "aify:pick-block-markers";
 
 export type PagePickerResult = { attachment: PageAttachment | null } | { error: string };
 export type PagePickerMessage = PagePickerResult | { ready: true };
-export type PagePickerMode = "attachment" | "block" | { markerParent: { host: string; selector: string } };
+export type PagePickerMode = "attachment" | "block" | { markerParent: { host: string; selector: string }; singleMarker?: boolean };
 export type PickPageAttachment = (signal: AbortSignal, mode?: PagePickerMode) => Promise<PageAttachment | null>;
 import type { BlockMarker } from "./element-blocking";

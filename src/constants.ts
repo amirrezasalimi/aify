@@ -15,7 +15,9 @@ export const SETTINGS = {
   DEFAULT_AGENT_TOOLS: "defaultAgentTools",
   ELEMENT_ACTIONS: "elementActions",
   ELEMENT_BLOCK_RULES: "elementBlockRules",
+  REGEX_BLOCK_RULES: "regexBlockRules",
   ELEMENT_BLOCK_STATS: "elementBlockStats",
+  TEXT_ACTION_HISTORY: "aify_history",
 };
 
 export const defaultInputActions = `Enhance

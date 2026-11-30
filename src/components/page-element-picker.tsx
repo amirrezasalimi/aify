@@ -32,6 +32,7 @@ function bounds(element: Element) {
 
 export function PageElementPicker({ mode, onFinish, onReady }: { mode: PagePickerMode; onFinish: (result: PagePickerResult) => void; onReady: () => void }) {
   const markerParent = typeof mode === "object" ? mode.markerParent.selector : undefined;
+  const singleMarker = typeof mode === "object" && mode.singleMarker === true;
   const blocking = mode !== "attachment";
   const [view, setView] = useState<{ label: string; rect: ReturnType<typeof bounds>; locked: boolean; y: number; count: number; imageCount: number; detached: boolean; markers: { id: string; rect: ReturnType<typeof bounds> }[]; markerHover: ReturnType<typeof bounds> }>();
   const add = useRef<() => void>(() => {});
@@ -116,7 +117,10 @@ export function PageElementPicker({ mode, onFinish, onReady }: { mode: PagePicke
         const marker = describeBlockMarker(hit, parent);
         const id = JSON.stringify(marker);
         if (markers.has(id)) markers.delete(id);
-        else if (markers.size < 8) markers.set(id, { node: hit, marker });
+        else {
+          if (singleMarker) markers.clear();
+          if (markers.size < 8) markers.set(id, { node: hit, marker });
+        }
         redraw();
         return;
       }
@@ -207,7 +211,7 @@ export function PageElementPicker({ mode, onFinish, onReady }: { mode: PagePicke
       clearTimeout(timer);
       cancelAnimationFrame(frame);
     };
-  }, [blocking, markerParent, onFinish, onReady]);
+  }, [blocking, markerParent, singleMarker, onFinish, onReady]);
 
   const rect = view?.rect;
   return (
@@ -225,10 +229,10 @@ export function PageElementPicker({ mode, onFinish, onReady }: { mode: PagePicke
       ) : (
         <div className="aify-menu pointer-events-auto fixed flex max-w-[calc(100vw-16px)] items-center gap-2 rounded-md border border-yellow-400 bg-yellow-50 px-2 py-1 text-xs text-neutral-900 shadow-lg"
           style={blocking ? { right: 8, bottom: 8 } : { right: rect ? Math.max(8, Math.min(innerWidth - 200, innerWidth - rect.right + 4)) : 8, top: rect ? Math.min(Math.max(8, rect.top, Math.min(view.y, rect.bottom - 30)), innerHeight - 38) : 8 }}>
-          <span role="status">{view.detached ? "Area removed" : markerParent ? `${view.markers.length}/8 markers selected` : blocking ? `Parent: ${view.label}` : view.count || view.imageCount ? `${view.count} text · ${view.imageCount} images` : "No content yet"}</span>
+          <span role="status">{view.detached ? "Area removed" : markerParent ? `${view.markers.length}/${singleMarker ? 1 : 8} selected` : blocking ? `Parent: ${view.label}` : view.count || view.imageCount ? `${view.count} text · ${view.imageCount} images` : "No content yet"}</span>
           {markerParent && !!view.markers.length && <button type="button" className="shrink-0 rounded px-1 hover:bg-yellow-200" onClick={() => undoMarker.current()}>Undo marker</button>}
-          <button type="button" onClick={(event) => { if (event.nativeEvent.isTrusted) add.current(); }} disabled={blocking ? view.detached || (!!markerParent && !view.markers.length) : !view.count && !view.imageCount} aria-label={markerParent ? "Save markers" : blocking ? "Save parent" : "Add page attachment"} className="rounded bg-yellow-300 p-1 disabled:opacity-50">
-            {markerParent ? "Save markers" : blocking ? "Save parent" : <IconPlus size={16} />}
+          <button type="button" onClick={(event) => { if (event.nativeEvent.isTrusted) add.current(); }} disabled={blocking ? view.detached || (!!markerParent && !view.markers.length) : !view.count && !view.imageCount} aria-label={markerParent ? singleMarker ? "Save marker" : "Save markers" : blocking ? "Save parent" : "Add page attachment"} className="rounded bg-yellow-300 p-1 disabled:opacity-50">
+            {markerParent ? singleMarker ? "Save marker" : "Save markers" : blocking ? "Save parent" : <IconPlus size={16} />}
           </button>
           <button type="button" onClick={() => onFinish({ attachment: null })} aria-label="Cancel capture" title="Cancel capture" className="rounded p-1 hover:bg-yellow-200"><IconX size={16} /></button>
         </div>

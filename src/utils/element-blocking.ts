@@ -1,4 +1,5 @@
 import type { BlockCount } from "./block-stats";
+import { compileBlockRegex, validateBlockSelector, type RegexBlockRule } from "./regex-blocking";
 
 export interface ElementBlockRule {
   id: string;
@@ -20,6 +21,7 @@ export interface BlockInspection {
   ruleId: string;
   markerIndex?: number;
   keywordIndex?: number;
+  regexMarker?: boolean;
 }
 
 const protectedAreas = "html, body, head, text-transformer-ui, text-transformer-ui *";
@@ -55,7 +57,7 @@ function keywordPattern(keyword: string) {
   return new RegExp(`(?<![\\p{L}\\p{N}\\p{M}_])${escaped}(?![\\p{L}\\p{N}\\p{M}_])`, "u");
 }
 
-function areaText(parent: Element) {
+function areaText(parent: Element, raw = false) {
   const walker = document.createTreeWalker(parent, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
     acceptNode: (node) => node instanceof Element
       ? node.matches("script, style, template, noscript, [hidden], text-transformer-ui") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP
@@ -63,7 +65,7 @@ function areaText(parent: Element) {
   });
   const parts: string[] = [];
   while (walker.nextNode()) parts.push(walker.currentNode.nodeValue ?? "");
-  return normalizeText(parts.join(" "));
+  return raw ? parts.join("").normalize("NFC") : normalizeText(parts.join(" "));
 }
 
 function relativeElementPath(element: Element, parent: Element) {
@@ -116,7 +118,12 @@ export function blockSelector(element: Element, hasMarkers = false) {
   return `body > ${parts.join(" > ")}`;
 }
 
-const parentSelector = (rule: ElementBlockRule) => `:is(${rule.selector}):not(${protectedAreas}, :has(text-transformer-ui))`;
+const parentSelector = (rule: Pick<ElementBlockRule, "selector">) => `:is(${rule.selector}):not(${protectedAreas}, :has(text-transformer-ui))`;
+
+function regexMarkers(parent: Element, selector: string) {
+  return Array.from(parent.querySelectorAll(selector)).filter((element) =>
+    element !== parent && !element.closest("script, style, template, noscript, [hidden], text-transformer-ui"));
+}
 
 function matchingMarkers(parent: Element, marker: BlockMarker) {
   const expected = marker.text ? normalizeText(marker.text) : "";
@@ -129,9 +136,14 @@ function matchingMarkers(parent: Element, marker: BlockMarker) {
   return Array.from(parent.querySelectorAll(expected ? "*" : marker.selector)).filter(matches);
 }
 
-function inspectBlockRule(rule: ElementBlockRule, target: BlockInspection) {
+function inspectBlockRule(rule: ElementBlockRule | RegexBlockRule, target: BlockInspection) {
   if (rule.host !== location.hostname) return [];
   const parents = Array.from(document.querySelectorAll(parentSelector(rule)));
+  if ("markerSelector" in rule) {
+    if (!target.regexMarker) return parents;
+    const pattern = compileBlockRegex(rule.pattern, rule.flags);
+    return parents.flatMap((parent) => regexMarkers(parent, rule.markerSelector).filter((marker) => pattern.test(areaText(marker, true))));
+  }
   if (target.markerIndex !== undefined) {
     const marker = rule.markers?.[target.markerIndex];
     return marker ? parents.flatMap((parent) => matchingMarkers(parent, marker)) : [];
@@ -150,12 +162,12 @@ function inspectBlockRule(rule: ElementBlockRule, target: BlockInspection) {
   return parents;
 }
 
-export function highlightBlockInspection(rule: ElementBlockRule, target: BlockInspection) {
+export function highlightBlockInspection(rule: ElementBlockRule | RegexBlockRule, target: BlockInspection) {
   let nodes: Element[];
   try { nodes = [...new Set(inspectBlockRule(rule, target))]; } catch { return; }
   if (!nodes.length) return;
   const attribute = "data-aify-block-inspect";
-  const color = target.markerIndex !== undefined ? "#0891b2" : target.keywordIndex !== undefined ? "#16a34a" : "#d97706";
+  const color = target.regexMarker || target.markerIndex !== undefined ? "#0891b2" : target.keywordIndex !== undefined ? "#16a34a" : "#d97706";
   const sheet = new CSSStyleSheet();
   sheet.insertRule(`:root [${attribute}][${attribute}][${attribute}] { outline: 3px solid ${color} !important; outline-offset: 0 !important; }`);
   for (const node of nodes) node.setAttribute(attribute, "");
@@ -166,7 +178,7 @@ export function highlightBlockInspection(rule: ElementBlockRule, target: BlockIn
   };
 }
 
-export function applyElementBlockRules(rules: ElementBlockRule[], stats: {
+export function applyElementBlockRules(rules: (ElementBlockRule | RegexBlockRule)[], stats: {
   seen: Map<string, WeakSet<Element>>;
   record: (counts: BlockCount[]) => void;
 }) {
@@ -176,30 +188,38 @@ export function applyElementBlockRules(rules: ElementBlockRule[], stats: {
   // CSS hides selector-only matches immediately. The observer handles text
   // matches and counts new matches in Hide mode without changing the layout itself.
   const sheet = new CSSStyleSheet();
-  const tracked: { selector: string; markers: BlockMarker[]; keywords: RegExp[]; token?: string; counter?: { ruleId: string; seen: WeakSet<Element> } }[] = [];
+  const tracked: { selector: string; markers: BlockMarker[]; keywords: RegExp[]; regexMatches?: (parent: Element) => boolean; token?: string; counter?: { ruleId: string; seen: WeakSet<Element> } }[] = [];
   const attribute = "data-aify-block-match";
   for (const rule of active) {
-    if ([rule.selector, ...(rule.markers ?? []).map(({ selector }) => selector)].some((part) => !part || /[{}\n\r]/.test(part))) continue;
+    const ruleMarkers = "markerSelector" in rule ? [] : rule.markers ?? [];
+    if ([rule.selector, ...ruleMarkers.map(({ selector }) => selector)].some((part) => !part || /[{}\n\r]/.test(part))) continue;
     const parent = parentSelector(rule);
-    const selector = `${parent}${(rule.markers ?? []).filter(({ text }) => !text).map(({ selector }) => `:has(${selector})`).join("")}`;
-    const markers = rule.markers?.filter(({ text }) => text) ?? [];
-    const keywords = (rule.keywords ?? []).map(normalizeText).filter(Boolean).map(keywordPattern);
-    const needsText = !!(markers.length || keywords.length);
+    const selector = `${parent}${ruleMarkers.filter(({ text }) => !text).map(({ selector }) => `:has(${selector})`).join("")}`;
+    const markers = ruleMarkers.filter(({ text }) => text);
+    const keywords = ("markerSelector" in rule ? [] : rule.keywords ?? []).map(normalizeText).filter(Boolean).map(keywordPattern);
+    const needsText = !!(markers.length || keywords.length || "markerSelector" in rule);
     const token = needsText ? `r${tracked.length}` : undefined;
     const declarations = rule.mode === "hide" ? "display: none !important" :
       "outline: 3px solid #d946ef !important; outline-offset: -3px !important";
     try {
+      let regexMatches: ((parent: Element) => boolean) | undefined;
+      if ("markerSelector" in rule) {
+        validateBlockSelector(rule.selector, "Parent selector", document);
+        const markerSelector = validateBlockSelector(rule.markerSelector, "Inside marker selector", document);
+        const pattern = compileBlockRegex(rule.pattern, rule.flags);
+        regexMatches = (parent) => regexMarkers(parent, markerSelector).some((marker) => pattern.test(areaText(marker, true)));
+      }
       document.querySelector(selector);
       for (const marker of markers) if (marker.path) document.querySelector(marker.path);
-      if (rule.mode === "preview" && (rule.markers?.length || keywords.length)) {
+      if (rule.mode === "preview" && (ruleMarkers.length || keywords.length || regexMatches)) {
         sheet.insertRule(`:where(${parent}) { outline: 2px dashed #d97706 !important; outline-offset: -2px !important; }`, 0);
       }
       sheet.insertRule(`${selector}${token ? `[${attribute}~="${token}"]` : ""} { ${declarations}; }`, sheet.cssRules.length);
       if (rule.mode === "hide") {
         const seen = stats.seen.get(rule.id) ?? new WeakSet<Element>();
         stats.seen.set(rule.id, seen);
-        tracked.push({ selector, markers, keywords, token, counter: { ruleId: rule.id, seen } });
-      } else if (token) tracked.push({ selector, markers, keywords, token });
+        tracked.push({ selector, markers, keywords, regexMatches, token, counter: { ruleId: rule.id, seen } });
+      } else if (token) tracked.push({ selector, markers, keywords, regexMatches, token });
     } catch {
       // A stale or unsupported selector must not disable the other rules.
     }
@@ -212,7 +232,7 @@ export function applyElementBlockRules(rules: ElementBlockRule[], stats: {
     frame = undefined;
     const next = new Map<Element, string>();
     const counts: BlockCount[] = [];
-    for (const { selector, markers, keywords, token, counter } of tracked) {
+    for (const { selector, markers, keywords, regexMatches, token, counter } of tracked) {
       let count = 0;
       for (const parent of document.querySelectorAll(selector)) {
         if (keywords.length) {
@@ -220,6 +240,7 @@ export function applyElementBlockRules(rules: ElementBlockRule[], stats: {
           if (!keywords.every((pattern) => pattern.test(text))) continue;
         }
         if (!markers.every((marker) => matchingMarkers(parent, marker).length)) continue;
+        if (regexMatches && !regexMatches(parent)) continue;
         if (token) {
           const previous = next.get(parent);
           next.set(parent, previous ? `${previous} ${token}` : token);

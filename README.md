@@ -53,9 +53,17 @@ Attachments are shared with your AI provider only when you send the message and 
 
 Rules apply locally to the saved hostname, including newly loaded content. Each rule shows today’s count, a 30-day daily breakdown, and an all-time total. Only **Hide** mode counts, once per element per rule per page load.
 
+Choose **Add regex rule** to give a pattern a title and select a parent and a marker inside it. For example, use `article.card` as the parent, `.badge` as the marker, and `^Sponsored(?: post)?$` with the `i` flag. A parent matches when any matching marker inside it has text that matches the pattern. Enter the pattern without `/` delimiters. Regex rules use RE2 syntax (no lookaround or backreferences) and support the `i`, `m`, and `s` flags.
+
+In agent settings, enable **Manage regex blocks** to let a tool-capable agent list, create, or update rules on the current site. Saved rules and selectors returned by the tool are shared with the AI provider.
+
 ### Chat history
 
 Chats are saved locally. Use **History → Chats → Resume** to continue a conversation or **Text actions** to find past transformations. Editing and resending a message creates a new chat entry without changing the original.
+
+### Back up settings and history
+
+At the bottom of **Settings → General**, use **Export backup** to save a JSON file or **Import backup** to restore one. Import replaces matching settings and chats while keeping data that isn’t in the file. The API key is excluded unless you opt in, and restoring a key requires separate confirmation. Backup files are not encrypted, so store them somewhere private and import only files you trust.
 
 ## Development
 

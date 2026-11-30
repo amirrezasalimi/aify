@@ -1,4 +1,5 @@
 import useLocalStorage from "./use-localstorage";
+import { SETTINGS } from "../constants";
 
 export interface HistoryItem {
   action: string;
@@ -9,7 +10,7 @@ export interface HistoryItem {
 
 export const useHistory = () => {
   const [history, setHistory, error] = useLocalStorage<HistoryItem[]>(
-    "aify_history",
+    SETTINGS.TEXT_ACTION_HISTORY,
     []
   );
 

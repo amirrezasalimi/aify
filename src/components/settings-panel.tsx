@@ -27,6 +27,7 @@ import { ElementActionsSettings } from "./element-actions-settings";
 import type { PickPageAttachment } from "../utils/page-attachment";
 import type { AifyTheme } from "./aify-theme-provider";
 import { parseApiEndpoint, testOpenAICompatibleAPI } from "../utils/api";
+import { BackupSettings } from "./backup-settings";
 
 export const SettingsPanel = ({ pickPageAttachment }: { pickPageAttachment: PickPageAttachment }) => {
   const [theme, setTheme] = useLocalStorage<AifyTheme>(SETTINGS.THEME, "auto");
@@ -246,6 +247,7 @@ export const SettingsPanel = ({ pickPageAttachment }: { pickPageAttachment: Pick
         />
       </Stack>
 
+      <BackupSettings />
     </Stack>
   );
 

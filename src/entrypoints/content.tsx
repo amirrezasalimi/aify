@@ -11,6 +11,7 @@ import { highlightBlockInspection, type ElementBlockRule } from "@/utils/element
 import { getStorageValue } from "@/utils/storage";
 import { SETTINGS } from "@/constants";
 import { browser } from "wxt/browser";
+import type { RegexBlockRule } from "@/utils/regex-blocking";
 
 export default defineContentScript({
   matches: ["<all_urls>"],
@@ -28,9 +29,12 @@ export default defineContentScript({
       clearInspection?.();
       clearInspection = undefined;
       if (!data.target) return;
-      const rules = await getStorageValue<ElementBlockRule[]>(SETTINGS.ELEMENT_BLOCK_RULES, []);
+      const [rules, regexRules] = await Promise.all([
+        getStorageValue<ElementBlockRule[]>(SETTINGS.ELEMENT_BLOCK_RULES, []),
+        getStorageValue<RegexBlockRule[]>(SETTINGS.REGEX_BLOCK_RULES, []),
+      ]);
       if (inspection !== data.token) return;
-      const rule = rules.find(({ id }) => id === data.target?.ruleId);
+      const rule = [...rules, ...regexRules].find(({ id }) => id === data.target?.ruleId);
       if (rule) clearInspection = highlightBlockInspection(rule, data.target);
     }));
     ctx.onInvalidated(onMessage("identifyCurrentPage", () => location.href));

@@ -4,6 +4,7 @@ import type { PageSnapshot } from "./read-page";
 import type { ElementActionRequest } from "./page-attachment";
 import type { BlockInspection } from "./element-blocking";
 import type { BlockCount } from "./block-stats";
+import type { RegexBlockChange, RegexBlockRule } from "./regex-blocking";
 
 export interface TransformTextMessage {
   action: string;
@@ -14,6 +15,8 @@ interface ProtocolMap {
   identifyCurrentPage(): string;
   inspectBlockRule(data: { token: string; target?: BlockInspection }): void;
   recordBlockedElements(data: BlockCount[]): Promise<void>;
+  listRegexBlockRules(data: { host: string }): Promise<RegexBlockRule[]>;
+  changeRegexBlockRule(data: { host: string; change: RegexBlockChange }): Promise<RegexBlockRule | null>;
   readCurrentPage(data: { expectedUrl: string }): PageSnapshot;
   transformText(data: TransformTextMessage): Promise<string>;
   toggleCoreModal(data: { visible: boolean; context?: string }): Promise<void>;

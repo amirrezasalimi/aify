@@ -19,6 +19,7 @@ import { createElementCapture, canPickElement } from "@/utils/capture-element";
 import { sendMessage } from "@/utils/messaging";
 import { newChatId } from "@/utils/chat-history";
 import { applyElementBlockRules, type ElementBlockRule } from "@/utils/element-blocking";
+import type { RegexBlockRule } from "@/utils/regex-blocking";
 
 function getInputActionField(target: EventTarget | undefined): HTMLElement | null {
   if (!(target instanceof HTMLElement)) return null;
@@ -118,11 +119,11 @@ export const AppMain: React.FC = () => {
         (error: unknown) => reply({ error: error instanceof Error ? error.message : "Could not start the page picker." }),
       );
       if (port.name === BLOCK_MARKER_PICKER_PORT) {
-        const receive = (mode: { markerParent?: { host?: unknown; selector?: unknown } } | undefined) => {
+        const receive = (mode: { markerParent?: { host?: unknown; selector?: unknown }; singleMarker?: unknown } | undefined) => {
           port.onMessage.removeListener(receive);
           const { host, selector } = mode?.markerParent ?? {};
           if (typeof host !== "string" || typeof selector !== "string" || !selector) return reply({ error: "Missing parent selector." });
-          start({ markerParent: { host, selector } });
+          start({ markerParent: { host, selector }, singleMarker: mode?.singleMarker === true });
         };
         port.onMessage.addListener(receive);
       } else start(port.name === BLOCK_PICKER_PORT ? "block" : undefined);
@@ -151,13 +152,15 @@ export const AppMain: React.FC = () => {
   const [isEnabled] = useLocalStorage(SETTINGS.ENABLED, true);
   const [elementActions] = useLocalStorage<ElementAction[]>(SETTINGS.ELEMENT_ACTIONS, []);
   const [blockRules] = useLocalStorage<ElementBlockRule[]>(SETTINGS.ELEMENT_BLOCK_RULES, []);
+  const [regexBlockRules] = useLocalStorage<RegexBlockRule[]>(SETTINGS.REGEX_BLOCK_RULES, [], false);
   const countedBlocks = useRef(new Map<string, WeakSet<Element>>());
   useEffect(() => {
-    const ruleIds = new Set(blockRules.map(({ id }) => id));
+    const rules = [...blockRules, ...regexBlockRules];
+    const ruleIds = new Set(rules.map(({ id }) => id));
     for (const id of countedBlocks.current.keys()) {
       if (!ruleIds.has(id)) countedBlocks.current.delete(id);
     }
-    if (isEnabled) return applyElementBlockRules(blockRules, {
+    if (isEnabled) return applyElementBlockRules(rules, {
       seen: countedBlocks.current,
       record: (counts) => {
         void sendMessage("recordBlockedElements", counts).catch((error) => {
@@ -165,7 +168,7 @@ export const AppMain: React.FC = () => {
         });
       },
     });
-  }, [isEnabled, blockRules]);
+  }, [isEnabled, blockRules, regexBlockRules]);
 
   useEffect(() => {
     setElementActionButton(undefined);

@@ -31,6 +31,7 @@
     "ai": "7.0.182",
     "postcss": "^8.5.3",
     "re-resizable": "^6.11.2",
+    "re2js": "2.10.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-markdown": "^10.1.0",
